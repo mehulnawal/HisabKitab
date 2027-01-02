@@ -10,6 +10,7 @@ const fixture = `
 import React from 'react';
 import {createRoot} from 'react-dom/client';
 import {TransactionForm} from '/src/forms.jsx';
+import '/src/style.css';
 const data = {
   transactions: [], businessExpenseCategories: [{id:'atta', name:'Atta'}],
   vendors: [{id:'v', name:'Mahesh Traders', pending:0}],
@@ -53,7 +54,7 @@ const server = await createServer({
     configureServer(s) { s.middlewares.use((req,res,next)=>{
       if (req.url !== '/__ui_check') return next();
       res.setHeader('Content-Type','text/html');
-      res.end('<div id="root"></div><script type="module" src="/@id/virtual:fixture"></script>');
+      res.end('<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><div id="root"></div><script type="module" src="/@id/virtual:fixture"></script>');
     }); },
   }],
   esbuild: {jsx:'automatic'},
@@ -154,7 +155,21 @@ try {
   saved=await evaluate('window.lastSaved');
   assert.equal(saved.type,'businessExpense'); assert.equal(saved.businessCategoryName,'Transportation');
   assert.equal(saved.vendorName,'Courier'); assert.equal(saved.amount,5000);
-  console.log('UI checks passed: paid and credit purchases, new items and vendors, other expenses, legacy edit, outside click and Escape.');
+  await wait("!document.querySelector('[role=dialog]')");
+  await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:3,mobile:true});
+  await click('Open new'); await wait("!!document.querySelector('form')");
+  await fillAmount('321');
+  await pick('Select purchase item'); await wait("!!document.querySelector('.option-list')");
+  await fillSearch('Atta');
+  await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:460,deviceScaleFactor:3,mobile:true});
+  await wait("document.querySelector('.picker-overlay').getBoundingClientRect().height <= 461");
+  const mobileLayout = await evaluate(`(()=>{const list=document.querySelector('.option-list').getBoundingClientRect();
+    const search=document.querySelector('.picker-panel .search-box').getBoundingClientRect();
+    return {searchTop:search.top, searchBottom:search.bottom, listTop:list.top, listBottom:list.bottom, height:window.visualViewport.height}})()`);
+  assert.equal(mobileLayout.searchTop >= 0 && mobileLayout.listTop >= mobileLayout.searchBottom && mobileLayout.listBottom <= mobileLayout.height + 1, true, JSON.stringify(mobileLayout));
+  await evaluate('history.back()'); await wait("!document.querySelector('.option-list')");
+  assert.equal(await evaluate('document.querySelector(\'input[placeholder="0.00"]\').value'),'321');
+  console.log('UI checks passed: purchases, vendors, legacy edit, mobile viewport resizing and Back preserving the form.');
 } finally {
   socket?.close();
   if (browser && browser.exitCode === null) {
