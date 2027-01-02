@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Icon } from './icons.jsx';
 import { Empty, DateField, Selector } from './components.jsx';
-import { TYPES, money, displayDate, summarize, periodBounds, todayISO, effects, pendingCreditByParty, outstandingByEntity, cashMovement } from './finance.js';
+import { TYPES, money, displayDate, summarize, periodBounds, todayISO, effects, pendingCreditByParty, outstandingByEntity, cashMovement, businessDetails, isBusinessPurchase } from './finance.js';
 
 export const ACTIONS = [
   ['sale', 'Add income', 'income', 'green'], ['purchase', 'Add purchase', 'purchase', 'blue'],
@@ -23,9 +23,13 @@ export function TransactionList({ records, data, onEdit, compact = false }) {
     const icon = ({ sale: 'income', householdIncome: 'house', purchase: 'purchase', receipt: 'receive', vendorPayment: 'pay', businessExpense: 'briefcase',
       householdExpense: 'house', transfer: 'swap', opening: 'wallet' })[r.type];
     const account = data.accounts.find(a => a.id === r.accountId)?.name;
+    const business = isBusinessPurchase(r) ? businessDetails(r, data.businessExpenseCategories, data.vendors) : null;
+    const title = business?.item || entityFor(r, data) || TYPES[r.type];
+    const vendor = r.type === 'purchase' ? data.vendors.find(v => v.id === r.entityId)?.name : (r.vendorId || business?.vendorId) ? data.vendors.find(v => v.id === (r.vendorId || business?.vendorId))?.name : '';
     return <div className="transaction-row" key={r.id}>
       <span className={`row-icon ${incoming ? 'green' : r.type === 'transfer' ? 'blue' : 'purple'}`}><Icon name={icon} /></span>
-      <div className="row-main">{onEdit && !r.voided ? <button className="row-title-button" onClick={() => onEdit(r)}>{entityFor(r, data) || TYPES[r.type]}</button> : <strong>{entityFor(r, data) || TYPES[r.type]}</strong>}<small>{r.type === 'purchase' ? 'Business expense · Purchases' : TYPES[r.type]} · {displayDate(r.date)}{!compact && account ? ` · ${account}` : ''}</small>
+      <div className="row-main">{onEdit && !r.voided ? <button className="row-title-button" onClick={() => onEdit(r)}>{title}</button> : <strong>{title}</strong>}<small>{business ? 'Business expense · Purchases' : TYPES[r.type]} · {displayDate(r.date)}{!compact && account ? ` · ${account}` : ''}</small>
+        {!compact && vendor && <small>Vendor · {vendor}</small>}
         {!compact && r.referenceId && <small>Linked to {displayDate(data.transactions.find(t => t.id === r.referenceId)?.date)}</small>}
         {!compact && r.notes && <small>{r.notes}</small>}</div>
       <div className="row-amount">{r.type === 'transfer' ? <strong>{money(r.amount)}</strong> :
@@ -241,11 +245,15 @@ export function Reports({ data, month, setMonth, onExport }) {
   const breakdown = type => {
     const map = {};
     for (const r of data.transactions) if (!r.voided && r.date >= bounds[0] && r.date <= bounds[1]) {
-      if (type === 'businessExpense' && r.type === 'purchase') map.__purchases = (map.__purchases || 0) + r.amount;
+      if (type === 'businessExpense' && isBusinessPurchase(r)) map.__purchases = (map.__purchases || 0) + r.amount;
+      else if (type === 'purchase' && isBusinessPurchase(r)) {
+        const key = r.type === 'purchase' ? r.entityId : '__legacy';
+        map[key] = (map[key] || 0) + r.amount;
+      }
       else if (r.type === type) map[r.entityId] = (map[r.entityId] || 0) + r.amount;
     }
     const group = { sale: 'parties', purchase: 'vendors', businessExpense: 'businessExpenseCategories', householdExpense: 'householdExpenseCategories' }[type];
-    return Object.entries(map).map(([id, amount]) => ({ name: id === '__purchases' ? 'Purchases' : data[group].find(x => x.id === id)?.name || 'Unknown', amount })).sort((a, b) => b.amount - a.amount);
+    return Object.entries(map).map(([id, amount]) => ({ name: id === '__purchases' ? 'Purchases' : id === '__legacy' ? 'Legacy purchases · vendor unassigned' : data[group].find(x => x.id === id)?.name || 'Unknown', amount })).sort((a, b) => b.amount - a.amount);
   };
   const lines = [['Sales', s.sales], ['Credit sales', s.creditSales], ['Money received', s.received], ['Household income', s.householdIncome], ['Purchases', s.purchases],
     ['Vendor payments', s.paidVendors], ['Business expenses including purchases', s.businessExpenses + s.purchases], ['Other business expenses', s.businessExpenses], ['Household expenses', s.householdExpenses],

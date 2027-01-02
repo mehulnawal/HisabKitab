@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { toPaise, money, normalizeName, nameKey, validateRecord, effects, effectDifference, summarize, periodBounds, displayDate, pendingCreditByParty, outstandingByEntity, cashMovement } from '../src/finance.js';
+import { toPaise, money, normalizeName, nameKey, validateRecord, effects, effectDifference, summarize, periodBounds, displayDate, pendingCreditByParty, outstandingByEntity, cashMovement, businessDetails } from '../src/finance.js';
 
 const row = (type, amount, extra = {}) => ({ type, amount, date: '2026-01-15', ...extra });
 const sale = (amount, paid, extra = {}) => row('sale', amount, { paid, entityId: 'p', accountId: 'cash', ...extra });
@@ -42,7 +42,7 @@ test('paid, credit and initially paid purchases plus vendor payments', () => {
 });
 test('expenses, opening and transfers stay separate from sales and purchases', () => {
   const rows = [row('opening', 100000, { accountId: 'cash' }),
-    row('businessExpense', 10000, { accountId: 'cash', entityId: 'b' }),
+    row('businessExpense', 10000, { accountId: 'cash', entityId: 'b', businessCategoryName: 'Rent' }),
     row('householdExpense', 5000, { accountId: 'cash', entityId: 'h' }),
     row('transfer', 20000, { accountId: 'cash', toAccountId: 'bank' })];
   rows.forEach(validateRecord);
@@ -118,4 +118,15 @@ test('linked receipts and vendor payments settle only the selected transaction',
   assert.equal(outstandingByEntity(buys, 'vendor', '2026-01-31', true)[0].pending, 6000);
   assert.equal(cashMovement(sales[2]), 5000);
   assert.equal(cashMovement(sales[0]), 0);
+});
+
+test('legacy business entries default to purchases without changing cash movement', () => {
+  const old = row('businessExpense', 12000, { entityId: 'atta', accountId: 'cash' });
+  assert.deepEqual(businessDetails(old, [{ id: 'atta', name: 'Atta' }]), { category: 'Purchases', item: 'Atta', vendorId: undefined });
+  assert.equal(businessDetails(old, [{ id: 'atta', name: 'Trader' }], [{ id: 'v', name: 'Trader' }]).vendorId, 'v');
+  const totals = summarize([old]);
+  assert.equal(totals.purchases, 12000);
+  assert.equal(totals.businessExpenses, 0);
+  assert.equal(totals.overallFlow, -12000);
+  assert.equal(cashMovement(old), -12000);
 });

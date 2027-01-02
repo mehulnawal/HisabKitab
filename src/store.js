@@ -41,6 +41,11 @@ export async function saveRecord(input, { id, expectedRevision } = {}) {
   requireOnline();
   const recordId = id || uuid();
   const r = { ...input };
+  if (r.vendorName) {
+    r.vendorName = cleanName(r.vendorName);
+    if (!r.vendorName || r.vendorName.length > 100) throw new Error('Enter a valid vendor name.');
+    r.vendorId = nameId(r.vendorName);
+  }
   if (['receipt', 'vendorPayment'].includes(r.type) && expectedRevision == null && !r.referenceId) {
     throw new Error('Open the customer or vendor and select the specific entry to record a payment.');
   }
@@ -107,6 +112,7 @@ async function commitRecord(id, input, expectedRevision, entityGroup) {
     const after = { ...input, id, revision: (before?.revision || 0) + 1, voided: Boolean(input.voided),
       createdAt: before?.createdAt || now, updatedAt: now };
     delete after.entityName;
+    delete after.vendorName;
     const diff = effectDifference(before, after);
     const requests = [];
     for (const group of ['accounts', 'parties', 'vendors']) {
@@ -114,15 +120,18 @@ async function commitRecord(id, input, expectedRevision, entityGroup) {
     }
     if (entityGroup && input.entityName && !requests.some(q => q.group === entityGroup && q.key === input.entityId))
       requests.push({ group: entityGroup, key: input.entityId, delta: null });
+    if (input.vendorId && input.vendorName && !requests.some(q => q.group === 'vendors' && q.key === input.vendorId))
+      requests.push({ group: 'vendors', key: input.vendorId, delta: null });
     const reads = await Promise.all(requests.map(q => tx.get(ref(q.group, q.key))));
     const changes = {};
     requests.forEach(({ group, key, delta }, i) => {
       const snap = reads[i];
       if (!snap.exists() && group === 'accounts') throw new Error('Account no longer exists.');
-      if (!snap.exists() && !(group === entityGroup && input.entityName))
+      if (!snap.exists() && !(group === entityGroup && input.entityName) && !(group === 'vendors' && key === input.vendorId && input.vendorName))
         throw new Error('Select an existing party or vendor.');
       const old = snap.exists() ? snap.data() : {
-        name: input.entityName, normalizedName: normalizeName(input.entityName),
+        name: group === 'vendors' && key === input.vendorId ? input.vendorName : input.entityName,
+        normalizedName: normalizeName(group === 'vendors' && key === input.vendorId ? input.vendorName : input.entityName),
         ...(group === 'parties' ? { sales: 0, payments: 0, pending: 0 } : {}),
         ...(group === 'vendors' ? { purchases: 0, payments: 0, pending: 0 } : {}),
       };

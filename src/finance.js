@@ -35,6 +35,17 @@ export function money(paise = 0) {
 }
 export const normalizeName = s => s.trim().replace(/\s+/g, ' ').toLocaleLowerCase('en-IN');
 export const cleanName = s => s.trim().replace(/\s+/g, ' ');
+// Older business expenses stored the item in the category field.
+export function businessDetails(record, categories = [], vendors = []) {
+  const oldName = categories.find(c => c.id === record.entityId)?.name || '';
+  const vendor = vendors.find(v => normalizeName(v.name) === normalizeName(oldName));
+  if (record.type === 'purchase') return { category: 'Purchases', item: record.itemName || '' };
+  if (record.type !== 'businessExpense') return { category: '', item: '' };
+  return record.businessCategoryName
+    ? { category: record.businessCategoryName, item: record.itemName || '' }
+    : { category: 'Purchases', item: record.itemName || (vendor ? '' : oldName), vendorId: vendor?.id };
+}
+export const isBusinessPurchase = r => r.type === 'purchase' || (r.type === 'businessExpense' && !r.businessCategoryName);
 // URL-safe IDs also work on a phone visiting a local HTTP development server.
 export function nameKey(name) {
   const bytes = new TextEncoder().encode(normalizeName(name));
@@ -115,7 +126,8 @@ export function summarize(records, start = '', end = '9999-12-31') {
     if (r.type === 'receipt') s.received += r.amount;
     if (r.type === 'purchase') { s.purchases += r.amount; s.paidVendors += r.paid; }
     if (r.type === 'vendorPayment') s.paidVendors += r.amount;
-    if (r.type === 'businessExpense') s.businessExpenses += r.amount;
+    if (r.type === 'businessExpense' && isBusinessPurchase(r)) { s.purchases += r.amount; s.paidVendors += r.amount; }
+    else if (r.type === 'businessExpense') s.businessExpenses += r.amount;
     if (r.type === 'householdExpense') s.householdExpenses += r.amount;
     if (r.type === 'householdIncome') s.householdIncome += r.amount;
   }

@@ -1,6 +1,6 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { Modal, DateField, Selector } from './components.jsx';
-import { TYPES, todayISO, toPaise, money, normalizeName, nameKey } from './finance.js';
+import { TYPES, todayISO, toPaise, money, normalizeName, nameKey, businessDetails } from './finance.js';
 import { saveRecord, createAccount, newId } from './store.js';
 import { Icon } from './icons.jsx';
 
@@ -16,16 +16,16 @@ const amountText = n => n == null ? '' : (n / 100).toFixed(2).replace(/\.00$/, '
 export function TransactionForm({ type: initialType, record, preset, data, onClose, onSaved, onVoid }) {
   const [incomeType, setIncomeType] = useState(initialType);
   const businessMode = ['businessExpense', 'purchase'].includes(initialType);
-  const [category, setCategory] = useState(() => initialType === 'purchase'
-    ? { id: nameKey('Purchases'), name: 'Purchases' }
-    : data.businessExpenseCategories.find(c => c.id === record?.entityId) || null);
+  const details = record && businessMode ? businessDetails(record, data.businessExpenseCategories, data.vendors) : null;
+  const [category, setCategory] = useState(() => ({ name: details?.category || 'Purchases' }));
+  const [item, setItem] = useState(() => details?.item ? { name: details.item } : null);
   const type = businessMode ? (normalizeName(category?.name || '') === 'purchases' ? 'purchase' : 'businessExpense') : incomeType;
   const group = groupFor[type];
   const [date, setDate] = useState(record?.date || todayISO());
   const [amount, setAmount] = useState(amountText(record?.amount ?? (preset?.pending || null)));
-  const [paidType, setPaidType] = useState(record && record.paid < record.amount ? 'Credit' : 'Fully Paid');
+  const [paidType, setPaidType] = useState(record && ['sale', 'purchase'].includes(record.type) && record.paid < record.amount ? 'Credit' : 'Fully Paid');
   const [paid, setPaid] = useState(amountText(record?.paid || 0));
-  const [entity, setEntity] = useState(() => preset || (record?.entityId && initialType !== 'businessExpense'
+  const [entity, setEntity] = useState(() => businessMode ? (data.vendors.find(v => v.id === (initialType === 'purchase' ? record?.entityId : record?.vendorId || details?.vendorId)) || null) : preset || (record?.entityId && initialType !== 'businessExpense'
     ? data[initialType === 'purchase' ? 'vendors' : groupFor[initialType]]?.find(e => e.id === record.entityId) : null));
   const [account, setAccount] = useState(() => data.accounts.find(a => a.id === record?.accountId) || null);
   const [target, setTarget] = useState(() => data.accounts.find(a => a.id === record?.toAccountId) || null);
@@ -49,6 +49,12 @@ export function TransactionForm({ type: initialType, record, preset, data, onClo
         input.referenceId = preset?.referenceId || record.referenceId;
       const selectedEntity = businessMode && type === 'businessExpense' ? category : entity;
       if (businessMode && !category) throw new Error('Select a business category.');
+      if (businessMode) {
+        input.businessCategoryName = category.name;
+        if (type === 'purchase' && !item?.name) throw new Error('Select or add a purchase item.');
+        if (type === 'purchase') input.itemName = item.name;
+        if (type === 'businessExpense' && entity) input.vendorName = entity.name;
+      }
       if (group && selectedEntity) {
         if (selectedEntity.id) input.entityId = selectedEntity.id;
         if (canAdd) input.entityName = selectedEntity.name;
@@ -73,11 +79,17 @@ export function TransactionForm({ type: initialType, record, preset, data, onClo
         <label className="field"><span>Amount (₹)</span><input inputMode="decimal" type="text" value={amount} onChange={e => setAmount(e.target.value)} placeholder="0.00" required /></label>
       </div>
       {businessMode && <Selector label="Business category" value={category} onChange={c => {
-        if (normalizeName(c.name) !== normalizeName(category?.name || '')) setEntity(null);
         setCategory(c);
       }} allowNew
         options={[{ id: nameKey('Purchases'), name: 'Purchases' },
-          ...data.businessExpenseCategories.filter(c => normalizeName(c.name) !== 'purchases')]} />}
+          ...[...new Set(data.transactions.filter(r => r.type === 'businessExpense' && r.businessCategoryName && normalizeName(r.businessCategoryName) !== 'purchases')
+            .map(r => r.businessCategoryName))].map(name => ({ id: nameKey(name), name }))]} />}
+      {businessMode && type === 'purchase' && <Selector label="Purchase item" value={item} onChange={setItem} allowNew
+        options={[...new Set([...data.businessExpenseCategories.map(c => c.name), ...data.transactions.map(r => r.itemName)]
+          .filter(n => n && normalizeName(n) !== 'purchases' && !data.vendors.some(v => normalizeName(v.name) === normalizeName(n)) && !data.transactions.some(r => r.businessCategoryName &&
+            normalizeName(r.businessCategoryName) !== 'purchases' && normalizeName(r.businessCategoryName) === normalizeName(n))))].map(name => ({ id: nameKey(name), name }))} />}
+      {businessMode && type === 'businessExpense' && <><Selector label="Vendor (optional)" options={data.vendors} value={entity} onChange={setEntity} allowNew />
+        {entity && <button type="button" className="text-link" onClick={() => setEntity(null)}>Clear vendor</button>}</>}
       {preset?.referenceId && <div className="setup-notice"><div><strong>{preset.name}</strong><p>Linked transaction · {preset.referenceDate} · Pending {money(preset.pending)}</p></div></div>}
       {record?.referenceId && <p className="muted">This payment is linked to its original transaction.</p>}
       {group && !(businessMode && type === 'businessExpense') && !preset?.referenceId && !record?.referenceId && <Selector label={entityLabel[type]} options={(data[group] || []).filter(e =>
