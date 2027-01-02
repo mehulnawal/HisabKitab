@@ -8,6 +8,7 @@ import { Modal, Empty } from './components.jsx';
 import { TransactionForm, AccountForm } from './forms.jsx';
 import { Dashboard, History, EntityView, Accounts, Reports, TransactionList, sortedRecords, ACTIONS } from './views.jsx';
 import { todayISO, money, TYPES } from './finance.js';
+import { InstallApp } from './install.jsx';
 import './style.css';
 
 const emptyData = () => Object.fromEntries(['transactions', 'accounts', 'parties', 'vendors', 'businessExpenseCategories', 'householdExpenseCategories'].map(k => [k, []]));
@@ -246,7 +247,7 @@ function App() {
       <main className="main-content">
         {(page !== 'home' || selected) && <button className="back-button" onClick={goBack}><Icon name="pay" size={19} /> Back</button>}
         {loading ? <div className="card panel">Loading your finances…</div> : loadError ? <div className="card panel"><p className="error">{loadError}</p><button className="secondary" onClick={refresh}>Retry</button></div> : <>
-          {page === 'home' && <Dashboard data={data} month={month} setMonth={setMonth} openAction={openAction} navigate={navigate} />}
+          {page === 'home' && <><div className="install-row"><InstallApp /></div><Dashboard data={data} month={month} setMonth={setMonth} openAction={openAction} navigate={navigate} /></>}
           {page === 'transactions' && <History data={data} onEdit={record => setDialog({ kind: 'edit', record })} />}
           {entityPage && <EntityView group={['parties', 'receive'].includes(page) ? 'parties' : 'vendors'} data={data} selected={selected} setSelected={selectItem} pendingOnly={['receive', 'pay'].includes(page)} openAction={openAction} />}
           {page === 'accounts' && <Accounts data={data} selected={selected} setSelected={selectItem} openAccount={() => setDialog({ kind: 'account' })} openAction={openAction} />}
@@ -256,7 +257,7 @@ function App() {
           {typePage && <><div className="page-heading"><div><div className="eyebrow">RECORDS</div><h1>{{ income: 'Income', purchases: 'Purchases', business: 'Business expenses', household: 'Household expenses' }[page]}</h1></div>
             <button className="primary" onClick={() => openAction(typePage)}><Icon name="plus" /> Add {page === 'purchases' ? 'purchase' : page === 'income' ? 'income' : 'expense'}</button></div>
             <div className="card panel"><TransactionList records={sortedRecords(data.transactions).filter(r => r.type === typePage || (page === 'income' && r.type === 'householdIncome') || (page === 'business' && r.type === 'purchase'))} data={data} onEdit={record => setDialog({ kind: 'edit', record })} /></div></>}
-          {page === 'settings' && <><div className="page-heading"><div><div className="eyebrow">WORKSPACE</div><h1>Settings</h1><p>Account and data tools.</p></div></div>
+          {page === 'settings' && <><div className="page-heading"><div><div className="eyebrow">WORKSPACE</div><h1>Settings</h1><p>Account and data tools.</p></div><InstallApp /></div>
             <section className="card panel section"><Accounts data={data} selected={null} setSelected={id => navigate('accounts', id)}
               openAccount={() => setDialog({ kind: 'account' })} openAction={openAction} embedded /></section>
             <div className="card panel form-stack"><h2>Signed in account</h2><p>{user.email}</p><h2>Export and backup</h2><p className="muted">Download a CSV of transactions or a structured backup including audit history.</p>
